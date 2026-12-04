@@ -1,0 +1,9 @@
+greeting:
+  message: "hello"
+
+quarkus:
+  package:
+    jar:
+      type: uber-jar
+  http:
+    port: 8080
