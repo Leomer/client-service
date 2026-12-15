@@ -1,0 +1,79 @@
+# Ubicación en el repositorio: .github/workflows/deploy-azure.yml
+# Workflow: compila client-service (Quarkus 4 + Java 25) y lo despliega en Azure App Service.
+
+name: Build y deploy de client-service a Azure
+
+# ── 1. CUÁNDO se ejecuta ───────────────────────────────────────────────
+on:
+  push:
+    branches: [ main ]     # cada push a main dispara el workflow
+  workflow_dispatch:       # botón "Run workflow" para ejecutarlo a mano
+
+# ── 2. QUÉ PERMISOS tiene el token de GitHub ─────────────────────────────
+permissions:
+  id-token: write          # permite pedir el token OIDC que valida Azure
+  contents: read           # solo lectura del código
+
+# ── 3. VALORES reutilizables ───────────────────────────────────────────
+env:
+  AZURE_WEBAPP_NAME: mi-quarkus-app-jp2026
+  JAVA_VERSION: '25'
+
+# ── 4. TRABAJOS (jobs) ─────────────────────────────────────────────────
+jobs:
+
+  # Job 1: compilar, probar y empaquetar
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Descargar el código
+        uses: actions/checkout@v7
+
+      - name: Instalar Java ${{ env.JAVA_VERSION }}
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: ${{ env.JAVA_VERSION }}
+          cache: maven
+
+      - name: Compilar y ejecutar tests
+        run: |
+          chmod +x mvnw
+          ./mvnw -B package
+
+      - name: Renombrar el jar a app.jar
+        run: cp target/*-runner.jar app.jar
+
+      - name: Guardar el jar para el siguiente job
+        uses: actions/upload-artifact@v7
+        with:
+          name: app
+          path: app.jar
+          retention-days: 7
+
+  # Job 2: desplegar en Azure (solo si build terminó bien)
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Recuperar el jar
+        uses: actions/download-artifact@v7
+        with:
+          name: app
+
+      - name: Login en Azure (OIDC, sin contraseñas)
+        uses: azure/login@v3
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Desplegar en App Service
+        id: deploy
+        uses: azure/webapps-deploy@v3
+        with:
+          app-name: ${{ env.AZURE_WEBAPP_NAME }}
+          package: app.jar
+
+      - name: Mostrar la URL
+        run: echo "Desplegado en ${{ steps.deploy.outputs.webapp-url }}"
